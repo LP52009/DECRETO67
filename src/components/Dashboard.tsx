@@ -56,6 +56,7 @@ import { AnnualSummaryTable } from './AnnualSummaryTable';
 import { AsignaturaList } from './AsignaturaList';
 import { Decreto67Panel } from './Decreto67Panel';
 import { DownloadMenu } from './DownloadMenu';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ShareModal } from './ShareModal';
 import { SidebarNav, type VistaSeleccion } from './SidebarNav';
 import { UniversitySummaryPanel } from './UniversitySummaryPanel';
@@ -792,10 +793,11 @@ export function Dashboard({
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <span className="hidden max-w-[220px] truncate text-xs font-medium text-slate-500 md:inline">
               {isLocalMode && !onExitLocalMode ? 'Guardado en este navegador' : displayUserLabel}
             </span>
+            <PWAInstallButton compact />
             {(!isLocalMode || onExitLocalMode) && (
               <button
                 type="button"

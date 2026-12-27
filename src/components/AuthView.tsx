@@ -13,6 +13,7 @@ import {
 import { isValidEmail, normalizeEmail, translateAuthError } from '../lib/authErrors';
 import { auth, formatFirebaseError, googleProvider } from '../lib/firebaseClient';
 import { supabase } from '../lib/supabaseClient';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ShareModal } from './ShareModal';
 
 type AuthMode = 'login' | 'register' | 'forgot';
@@ -204,14 +205,17 @@ export function AuthView({ onEnterLocalMode }: AuthViewProps = {}) {
             decreto67
           </span>
 
-          <button
-            type="button"
-            onClick={() => setShowShareApp(true)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            Compartir
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={() => setShowShareApp(true)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Compartir
+            </button>
+          </div>
         </div>
       </header>
 
