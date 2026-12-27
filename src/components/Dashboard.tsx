@@ -24,9 +24,25 @@ import {
   updateNotaFS,
   updateSemestreFS,
 } from '../lib/firestoreStore';
+import type { Session } from '@supabase/supabase-js';
 import { LOCAL_USER_ID, localStore } from '../lib/localStore';
+import { formatSupabaseError, supabase } from '../lib/supabaseClient';
+import {
+  createAsignaturaSB,
+  createColegioSB,
+  createNotaSB,
+  createSemestreSB,
+  deleteAsignaturaSB,
+  deleteColegioSB,
+  deleteNotaSB,
+  deleteSemestreSB,
+  loadSupabaseWorkspace,
+  updateAsignaturaSB,
+  updateColegioSB,
+  updateNotaSB,
+  updateSemestreSB,
+} from '../lib/supabaseStore';
 import type {
-  Asignatura,
   AsignaturaConNotas,
   Colegio,
   ConfigRamoUniversitario,
@@ -46,6 +62,7 @@ import { UniversitySummaryPanel } from './UniversitySummaryPanel';
 
 interface DashboardProps {
   user: User | null;
+  supabaseSession?: Session | null;
   isLocalMode?: boolean;
   onExitLocalMode?: () => void;
 }
@@ -58,9 +75,23 @@ function getConfigRamosKey(userId: string) {
   return `promedia67_ramos_cfg_${userId || 'default'}`;
 }
 
-export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: DashboardProps) {
-  const userId = isLocalMode ? LOCAL_USER_ID : (user?.uid ?? '');
-  const userEmail = user?.email ?? '';
+export function Dashboard({
+  user,
+  supabaseSession = null,
+  isLocalMode = false,
+  onExitLocalMode,
+}: DashboardProps) {
+  const isSupabaseMode = !isLocalMode && !user && Boolean(supabaseSession?.user?.id);
+  const userId = isLocalMode
+    ? LOCAL_USER_ID
+    : isSupabaseMode
+      ? (supabaseSession?.user?.id ?? '')
+      : (user?.uid ?? '');
+  const userEmail = isSupabaseMode ? (supabaseSession?.user?.email ?? '') : (user?.email ?? '');
+  const supabaseFullName =
+    typeof supabaseSession?.user?.user_metadata?.nombre_completo === 'string'
+      ? supabaseSession.user.user_metadata.nombre_completo.trim()
+      : '';
 
   const [modo, setModo] = useState<ModoAcademico>(() => {
     try {
@@ -154,6 +185,32 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
     }
 
     try {
+      if (isSupabaseMode) {
+        const data = await loadSupabaseWorkspace(userId, userEmail, supabaseFullName);
+        if (data.profileError) setErrorBanner(data.profileError);
+        if (data.profile) setProfile(data.profile);
+
+        const notasPorAsig = new Map<string, Nota[]>();
+        for (const n of data.notas) {
+          if (!n?.asignatura_id) continue;
+          const list = notasPorAsig.get(n.asignatura_id) ?? [];
+          list.push(n);
+          notasPorAsig.set(n.asignatura_id, list);
+        }
+        const asigsConNotas: AsignaturaConNotas[] = data.asignaturas.map((a) => ({
+          ...a,
+          notas: notasPorAsig.get(a.id) ?? [],
+        }));
+        setColegios(data.colegios);
+        setSemestres(data.semestres);
+        setAsignaturas(asigsConNotas);
+        setSelectedColegioId((prevCol) => {
+          if (prevCol && data.colegios.some((c) => c.id === prevCol)) return prevCol;
+          return data.colegios[0]?.id ?? null;
+        });
+        return;
+      }
+
       if (!user) {
         setLoadingInitial(false);
         return;
@@ -187,11 +244,11 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
         return data.colegios[0]?.id ?? null;
       });
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     } finally {
       setLoadingInitial(false);
     }
-  }, [isLocalMode, user, userId]);
+  }, [isLocalMode, isSupabaseMode, supabaseFullName, user, userEmail, userId]);
 
   useEffect(() => {
     loadWorkspace();
@@ -242,11 +299,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      const created = await createColegioFS(userId, nombre, comuna);
+      const created = isSupabaseMode
+        ? await createColegioSB(userId, nombre, comuna)
+        : await createColegioFS(userId, nombre, comuna);
       setColegios((prev) => [...prev, created]);
       setSelectedColegioId(created.id);
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -259,10 +318,12 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      const updated = await updateColegioFS(userId, id, nombre, comuna);
+      const updated = isSupabaseMode
+        ? await updateColegioSB(id, nombre, comuna)
+        : await updateColegioFS(userId, id, nombre, comuna);
       setColegios((prev) => prev.map((c) => (c.id === id ? updated : c)));
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -276,9 +337,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       localStore.deleteColegio(id);
     } else {
       try {
-        await deleteColegioFS(userId, id, Array.from(removedSemIds), removedAsigIds, removedNotaIds);
+        if (isSupabaseMode) {
+          await deleteColegioSB(id);
+        } else {
+          await deleteColegioFS(userId, id, Array.from(removedSemIds), removedAsigIds, removedNotaIds);
+        }
       } catch (err) {
-        setErrorBanner(formatFirebaseError(err));
+        setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
         return;
       }
     }
@@ -301,11 +366,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      const created = await createSemestreFS(userId, selectedColegioId, nombre, anio, activo);
+      const created = isSupabaseMode
+        ? await createSemestreSB(userId, selectedColegioId, nombre, anio, activo)
+        : await createSemestreFS(userId, selectedColegioId, nombre, anio, activo);
       setSemestres((prev) => [...prev, created]);
       setVista({ tipo: 'semestre', semestreId: created.id });
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -323,10 +390,15 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      await updateSemestreFS(userId, id, nombre, anio, activo);
-      setSemestres((prev) => prev.map((s) => (s.id === id ? { ...s, nombre, anio, activo } : s)));
+      if (isSupabaseMode) {
+        const updated = await updateSemestreSB(id, nombre, anio, activo);
+        setSemestres((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      } else {
+        await updateSemestreFS(userId, id, nombre, anio, activo);
+        setSemestres((prev) => prev.map((s) => (s.id === id ? { ...s, nombre, anio, activo } : s)));
+      }
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -339,9 +411,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       localStore.deleteSemestre(id);
     } else {
       try {
-        await deleteSemestreFS(userId, id, removedAsigIds, removedNotaIds);
+        if (isSupabaseMode) {
+          await deleteSemestreSB(id);
+        } else {
+          await deleteSemestreFS(userId, id, removedAsigIds, removedNotaIds);
+        }
       } catch (err) {
-        setErrorBanner(formatFirebaseError(err));
+        setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
         return;
       }
     }
@@ -368,14 +444,16 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      const base = await createAsignaturaFS(userId, activeSemestre.id, nombre, esPonderada);
+      const base = isSupabaseMode
+        ? await createAsignaturaSB(userId, activeSemestre.id, nombre, esPonderada)
+        : await createAsignaturaFS(userId, activeSemestre.id, nombre, esPonderada);
       const created: AsignaturaConNotas = { ...base, notas: [] };
       if (creditos && creditos > 0) {
         handleUpdateCreditos(created.id, creditos);
       }
       setAsignaturas((prev) => [...prev, created]);
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -388,12 +466,17 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      await updateAsignaturaFS(userId, id, nombre, esPonderada);
-      setAsignaturas((prev) =>
-        prev.map((a) => (a.id === id ? { ...a, nombre, es_ponderada: esPonderada } : a))
-      );
+      if (isSupabaseMode) {
+        const updated = await updateAsignaturaSB(id, nombre, esPonderada);
+        setAsignaturas((prev) => prev.map((a) => (a.id === id ? { ...a, ...updated } : a)));
+      } else {
+        await updateAsignaturaFS(userId, id, nombre, esPonderada);
+        setAsignaturas((prev) =>
+          prev.map((a) => (a.id === id ? { ...a, nombre, es_ponderada: esPonderada } : a))
+        );
+      }
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -405,9 +488,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       localStore.deleteAsignatura(id);
     } else {
       try {
-        await deleteAsignaturaFS(userId, id, notaIds);
+        if (isSupabaseMode) {
+          await deleteAsignaturaSB(id);
+        } else {
+          await deleteAsignaturaFS(userId, id, notaIds);
+        }
       } catch (err) {
-        setErrorBanner(formatFirebaseError(err));
+        setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
         return;
       }
     }
@@ -432,7 +519,9 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       );
       return;
     }
-    const created = await createNotaFS(userId, asignaturaId, payload);
+    const created = isSupabaseMode
+      ? await createNotaSB(userId, asignaturaId, payload)
+      : await createNotaFS(userId, asignaturaId, payload);
     setAsignaturas((prev) =>
       prev.map((a) => (a.id === asignaturaId ? { ...a, notas: [...a.notas, created] } : a))
     );
@@ -461,7 +550,9 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      const updated = await updateNotaFS(userId, notaId, payload);
+      const updated = isSupabaseMode
+        ? await updateNotaSB(notaId, payload)
+        : await updateNotaFS(userId, notaId, payload);
       setAsignaturas((prev) =>
         prev.map((a) => ({
           ...a,
@@ -469,7 +560,7 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
         }))
       );
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
@@ -478,9 +569,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       localStore.deleteNota(notaId);
     } else {
       try {
-        await deleteNotaFS(userId, notaId);
+        if (isSupabaseMode) {
+          await deleteNotaSB(notaId);
+        } else {
+          await deleteNotaFS(userId, notaId);
+        }
       } catch (err) {
-        setErrorBanner(formatFirebaseError(err));
+        setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
         return;
       }
     }
@@ -642,9 +737,13 @@ export function Dashboard({ user, isLocalMode = false, onExitLocalMode }: Dashbo
       return;
     }
     try {
-      await signOut(auth);
+      if (isSupabaseMode) {
+        await supabase.auth.signOut();
+      } else {
+        await signOut(auth);
+      }
     } catch (err) {
-      setErrorBanner(formatFirebaseError(err));
+      setErrorBanner(isSupabaseMode ? formatSupabaseError(err) : formatFirebaseError(err));
     }
   };
 
