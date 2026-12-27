@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "Perfil de usuario",
+      "description": "Datos privados del perfil del estudiante autenticado con Google.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UID de Firebase Auth del usuario.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre_completo": {
+          "type": "string",
+          "description": "Nombre completo del estudiante.",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Correo electrónico verificado del usuario (PII).",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear el perfil."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor de la última actualización."
+        }
+      },
+      "required": ["id", "email", "createdAt", "updatedAt"]
+    },
+    "Colegio": {
+      "title": "Colegio o Universidad",
+      "description": "Institución académica registrada por el estudiante.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "UID propietario del documento.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "description": "Nombre del colegio o universidad.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "comuna": {
+          "type": "string",
+          "description": "Comuna o carrera/facultad opcional.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al actualizar."
+        }
+      },
+      "required": ["user_id", "nombre", "createdAt", "updatedAt"]
+    },
+    "Semestre": {
+      "title": "Semestre",
+      "description": "Período académico asociado a un colegio o universidad.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "UID propietario del documento.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colegio_id": {
+          "type": "string",
+          "description": "ID del colegio o universidad padre.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "description": "Nombre del período (ej. Semestre 1).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "anio": {
+          "type": "number",
+          "description": "Año académico entre 2000 y 2100."
+        },
+        "activo": {
+          "type": "boolean",
+          "description": "Indica si el semestre está en curso."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al actualizar."
+        }
+      },
+      "required": ["user_id", "colegio_id", "nombre", "anio", "activo", "createdAt", "updatedAt"]
+    },
+    "Asignatura": {
+      "title": "Asignatura o Ramo",
+      "description": "Materia cursada dentro de un semestre.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "UID propietario del documento.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "semestre_id": {
+          "type": "string",
+          "description": "ID del semestre padre.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "description": "Nombre de la asignatura o ramo.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "es_ponderada": {
+          "type": "boolean",
+          "description": "Indica si las notas tienen ponderación porcentual."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al actualizar."
+        }
+      },
+      "required": ["user_id", "semestre_id", "nombre", "es_ponderada", "createdAt", "updatedAt"]
+    },
+    "Nota": {
+      "title": "Nota o Evaluación",
+      "description": "Calificación en escala chilena (1.0 a 7.0) asociada a una asignatura.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "UID propietario del documento.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "asignatura_id": {
+          "type": "string",
+          "description": "ID de la asignatura padre.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titulo": {
+          "type": "string",
+          "description": "Nombre de la evaluación.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "valor": {
+          "type": "number",
+          "description": "Nota numérica entre 1.0 y 7.0."
+        },
+        "ponderacion": {
+          "type": "number",
+          "description": "Porcentaje de ponderación entre 1 y 100."
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Fecha opcional en formato YYYY-MM-DD.",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al actualizar."
+        }
+      },
+      "required": ["user_id", "asignatura_id", "titulo", "valor", "ponderacion", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado (contiene PII) accesible únicamente por el propio usuario autenticado."
+    },
+    "/users/{userId}/colegios/{colegioId}": {
+      "schema": { "$ref": "#/entities/Colegio" },
+      "description": "Colegios o universidades pertenecientes al usuario."
+    },
+    "/users/{userId}/semestres/{semestreId}": {
+      "schema": { "$ref": "#/entities/Semestre" },
+      "description": "Semestres del usuario vinculados a un colegio existente."
+    },
+    "/users/{userId}/asignaturas/{asignaturaId}": {
+      "schema": { "$ref": "#/entities/Asignatura" },
+      "description": "Asignaturas o ramos del usuario vinculados a un semestre existente."
+    },
+    "/users/{userId}/notas/{notaId}": {
+      "schema": { "$ref": "#/entities/Nota" },
+      "description": "Calificaciones (1.0 - 7.0) del usuario vinculadas a una asignatura existente."
+    }
+  }
+}

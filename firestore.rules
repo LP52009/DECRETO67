@@ -1,0 +1,272 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global hardened helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalDateString(data, field) {
+      return !(field in data) || data[field] == null || (
+        data[field] is string &&
+        data[field].size() <= 20 &&
+        data[field].matches('^\\d{4}-\\d{2}-\\d{2}$')
+      );
+    }
+
+    // ---- Validation Blueprints (called on both create and update) ----
+    function isValidProfile(data, userId) {
+      return data.id is string &&
+        data.id == userId &&
+        data.id == request.auth.uid &&
+        data.id.size() <= 128 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        isOptionalString(data, 'nombre_completo', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidColegio(data, userId) {
+      return data.user_id is string &&
+        data.user_id == userId &&
+        data.user_id == request.auth.uid &&
+        data.user_id.size() <= 128 &&
+        data.nombre is string &&
+        data.nombre.size() >= 1 &&
+        data.nombre.size() <= 120 &&
+        isOptionalString(data, 'comuna', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSemestre(data, userId) {
+      return data.user_id is string &&
+        data.user_id == userId &&
+        data.user_id == request.auth.uid &&
+        data.user_id.size() <= 128 &&
+        isValidId(data.colegio_id) &&
+        data.nombre is string &&
+        data.nombre.size() >= 1 &&
+        data.nombre.size() <= 100 &&
+        data.anio is number &&
+        data.anio >= 2000 &&
+        data.anio <= 2100 &&
+        data.activo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAsignatura(data, userId) {
+      return data.user_id is string &&
+        data.user_id == userId &&
+        data.user_id == request.auth.uid &&
+        data.user_id.size() <= 128 &&
+        isValidId(data.semestre_id) &&
+        data.nombre is string &&
+        data.nombre.size() >= 1 &&
+        data.nombre.size() <= 120 &&
+        data.es_ponderada is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNota(data, userId) {
+      return data.user_id is string &&
+        data.user_id == userId &&
+        data.user_id == request.auth.uid &&
+        data.user_id.size() <= 128 &&
+        isValidId(data.asignatura_id) &&
+        data.titulo is string &&
+        data.titulo.size() >= 1 &&
+        data.titulo.size() <= 120 &&
+        data.valor is number &&
+        data.valor >= 1.0 &&
+        data.valor <= 7.0 &&
+        data.ponderacion is number &&
+        data.ponderacion >= 1 &&
+        data.ponderacion <= 100 &&
+        isOptionalDateString(data, 'fecha') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Users (Private PII Profile) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['id', 'email', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'email', 'nombre_completo', 'createdAt', 'updatedAt']) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombre_completo', 'updatedAt']);
+      allow delete: if false;
+
+      // ---- Colegios / Universidades ----
+      match /colegios/{colegioId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(colegioId);
+        allow list: if isOwner(userId) && isVerifiedUser() && existing().user_id == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(colegioId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['user_id', 'nombre', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['user_id', 'nombre', 'comuna', 'createdAt', 'updatedAt']) &&
+          isValidColegio(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(colegioId) &&
+          isOwner(userId) &&
+          isValidColegio(incoming(), userId) &&
+          incoming().user_id == existing().user_id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'comuna', 'updatedAt']);
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(colegioId) &&
+          isOwner(userId) &&
+          existing().user_id == request.auth.uid;
+      }
+
+      // ---- Semestres ----
+      match /semestres/{semestreId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(semestreId);
+        allow list: if isOwner(userId) && isVerifiedUser() && existing().user_id == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(semestreId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['user_id', 'colegio_id', 'nombre', 'anio', 'activo', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['user_id', 'colegio_id', 'nombre', 'anio', 'activo', 'createdAt', 'updatedAt']) &&
+          isValidSemestre(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)/colegios/$(incoming().colegio_id));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(semestreId) &&
+          isOwner(userId) &&
+          isValidSemestre(incoming(), userId) &&
+          incoming().user_id == existing().user_id &&
+          incoming().colegio_id == existing().colegio_id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'anio', 'activo', 'updatedAt']);
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(semestreId) &&
+          isOwner(userId) &&
+          existing().user_id == request.auth.uid;
+      }
+
+      // ---- Asignaturas / Ramos ----
+      match /asignaturas/{asignaturaId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(asignaturaId);
+        allow list: if isOwner(userId) && isVerifiedUser() && existing().user_id == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(asignaturaId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['user_id', 'semestre_id', 'nombre', 'es_ponderada', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['user_id', 'semestre_id', 'nombre', 'es_ponderada', 'createdAt', 'updatedAt']) &&
+          isValidAsignatura(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)/semestres/$(incoming().semestre_id));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(asignaturaId) &&
+          isOwner(userId) &&
+          isValidAsignatura(incoming(), userId) &&
+          incoming().user_id == existing().user_id &&
+          incoming().semestre_id == existing().semestre_id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'es_ponderada', 'updatedAt']);
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(asignaturaId) &&
+          isOwner(userId) &&
+          existing().user_id == request.auth.uid;
+      }
+
+      // ---- Notas ----
+      match /notas/{notaId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notaId);
+        allow list: if isOwner(userId) && isVerifiedUser() && existing().user_id == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(notaId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['user_id', 'asignatura_id', 'titulo', 'valor', 'ponderacion', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['user_id', 'asignatura_id', 'titulo', 'valor', 'ponderacion', 'fecha', 'createdAt', 'updatedAt']) &&
+          isValidNota(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)/asignaturas/$(incoming().asignatura_id));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(notaId) &&
+          isOwner(userId) &&
+          isValidNota(incoming(), userId) &&
+          incoming().user_id == existing().user_id &&
+          incoming().asignatura_id == existing().asignatura_id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'valor', 'ponderacion', 'fecha', 'updatedAt']);
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(notaId) &&
+          isOwner(userId) &&
+          existing().user_id == request.auth.uid;
+      }
+    }
+  }
+}

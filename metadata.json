@@ -1,0 +1,6 @@
+{
+  "name": "Promedia67",
+  "description": "Calculadora escolar y motor de evaluación de promoción según el Decreto 67 del Ministerio de Educación de Chile.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
